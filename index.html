@@ -113,14 +113,21 @@ function onOri(e){
 }
 function onMot(e){const r=e.rotationRate;if(!r)return;const g=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);gyro=g;
   const now=performance.now();if(g>GYRO_MAX)steadySince=now;else if(!steadySince)steadySince=now}
-async function askSensors(){
-  for(const E of [window.DeviceOrientationEvent,window.DeviceMotionEvent])if(E&&typeof E.requestPermission==="function"){const r=await E.requestPermission();if(r!=="granted")throw new Error("Bewegungssensoren nicht erlaubt.")}
-  addEventListener("deviceorientation",onOri,true);addEventListener("devicemotion",onMot,true);
+// iOS: Erlaubnis nur direkt im Klick (vor jedem await) anfragen, sonst passiert nichts.
+// Orientation und Motion teilen sich auf iOS eine Erlaubnis; eine Anfrage reicht.
+function requestSensorPermission(){
+  const E=window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==="function"?DeviceOrientationEvent
+         :window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==="function"?DeviceMotionEvent:null;
+  return E?E.requestPermission().catch(e=>"error: "+e.message):Promise.resolve("granted");
 }
+function listenSensors(){addEventListener("deviceorientation",onOri,true);addEventListener("devicemotion",onMot,true)}
 
 // ---------- Kamera ----------
-async function startCam(){
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:4032},height:{ideal:3024}}});
+function requestCamera(){
+  if(!navigator.mediaDevices?.getUserMedia)return Promise.reject(new Error("Dieser Browser gibt keine Kamera frei. Bitte die Seite direkt in Safari öffnen (nicht in einer anderen App)."));
+  return navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:3840},height:{ideal:2160}}});
+}
+async function startCam(s){
   video.srcObject=s;track=s.getVideoTracks()[0];
   try{const c=track.getCapabilities?.()||{};const adv={};if(c.focusMode?.includes("continuous"))adv.focusMode="continuous";if(Object.keys(adv).length)await track.applyConstraints({advanced:[adv]})}catch(e){}
   if("ImageCapture" in window){try{imgCap=new ImageCapture(track)}catch(e){imgCap=null}}
@@ -227,16 +234,28 @@ $("share").onclick=async()=>{try{const f=await buildZip();if(navigator.canShare?
 $("download").onclick=async()=>{const f=await buildZip();const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
 
 async function begin(resume){
-  $("err").textContent="";
+  const msg=t=>{$("err").textContent=t};
+  if(!window.isSecureContext){msg("Die Seite muss über https geöffnet werden, sonst gibt der Browser die Kamera nicht frei.");return}
+  // Beides sofort im Klick anstoßen (iOS verlangt das), erst danach warten.
+  const sensP=requestSensorPermission();
+  const camP=requestCamera();
+  msg("Starte Kamera … bitte Zugriff auf Kamera und Bewegung erlauben.");
   try{
-    if(!window.isSecureContext)throw new Error("Die Seite muss über https geöffnet werden, sonst gibt der Browser die Kamera nicht frei.");
+    const sens=await sensP;
+    if(sens==="granted")listenSensors();
+    const stream=await camP;
+    await startCam(stream);
     db=db||await openDB();
     if(!resume){await clear();S={room:$("room").value||"Raum",step:parseFloat($("step").value)||0.6,station:1,heading:null,done:[],phase:"station",turned:0,lastHeading:null,photos:0,sharpRef:0}}
     meta=(await all()).map(i=>i.meta);
-    await askSensors();await startCam();
+    msg(sens==="granted"?"":"Bewegungssensor nicht erlaubt: Führung aus, „Auslösen“ von Hand. (Safari: Einstellungen > Apps > Safari > Bewegungs- & Ausrichtungszugriff)");
     $("setup").classList.add("hide");$("hud").classList.remove("hide");$("nphotos").textContent=S.photos;$("nstation").textContent=S.station;saveState();
     requestAnimationFrame(loop);
-  }catch(e){$("err").textContent=e.message||String(e)}
+  }catch(e){
+    const n=e&&e.name;
+    msg(n==="NotAllowedError"?"Kamera nicht erlaubt. In Safari auf „aA“ > Website-Einstellungen > Kamera: Erlauben, dann neu laden."
+      :n==="NotFoundError"?"Keine Kamera gefunden.":"Start fehlgeschlagen: "+(e.message||e));
+  }
 }
 $("start").onclick=()=>begin(false);
 $("resume").onclick=()=>begin(true);
