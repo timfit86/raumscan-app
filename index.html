@@ -5,30 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
 <title>Raum fotografieren</title>
-<meta name="claude:search" content="Kamera-App im Browser, die beim Fotografieren eines Raums führt: Sie sagt, wohin man das Handy neigen und drehen und wann man einen Schritt weitergehen soll, und löst automatisch aus, wenn das Bild ruhig und scharf ist. Die Fotos werden als ZIP für die Photogrammetrie in RealityScan gespeichert oder an eine Cloud-App geteilt.">
+<meta name="claude:search" content="Kamera-App im Browser, die beim Fotografieren eines Raums für Photogrammetrie führt: erst ein Rundumblick mit Ecken, dann ein Plan mit Positionen an jeder Wand, Ecken und einem Querweg. Sie löst automatisch aus, wenn Lage, Ruhe und Schärfe stimmen, warnt bei wenig Struktur oder springender Belichtung und speichert die Fotos als ZIP für RealityScan.">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-:root{--acc:#ffe600;--ink:#fff;--bg:#111;--mute:#b5b5b0}
+:root{--acc:#ffe600;--ink:#fff;--bg:#111;--mute:#b5b5b0;--warn:#ff9f6b}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 #hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #hud svg{position:absolute;inset:0;width:100%;height:100%}
-#say{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));background:rgba(17,17,17,.78);padding:12px 14px;font-size:20px;line-height:1.25;font-weight:500}
+#say{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));background:rgba(17,17,17,.8);padding:12px 14px;font-size:20px;line-height:1.25;font-weight:500}
 #say small{display:block;font-size:14px;color:var(--mute);font-weight:400;margin-top:4px}
-#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(17,17,17,.82);display:flex;gap:10px;align-items:center;flex-wrap:wrap;pointer-events:auto}
-#bar .stat{flex:1 1 auto;font-size:14px;color:var(--mute)}#bar .stat b{color:var(--ink);font-size:22px;font-weight:500;margin-right:4px}
+#q{position:absolute;left:12px;top:calc(150px + env(safe-area-inset-top));max-width:60%;font-size:14px;color:var(--warn);background:rgba(17,17,17,.7);padding:4px 8px}
+#q:empty{display:none}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(17,17,17,.85);display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:auto}
+#bar .stat{flex:1 1 100%;font-size:14px;color:var(--mute)}#bar .stat b{color:var(--ink);font-size:20px;font-weight:500;margin-right:4px}
+#prog{height:4px;background:#333;flex:1 1 100%}#prog i{display:block;height:100%;background:var(--acc);width:0}
 button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:0}
-button{background:var(--acc);color:#111;border:0;padding:8px 16px;font-weight:700;cursor:pointer}
+button{background:var(--acc);color:#111;border:0;padding:8px 14px;font-weight:700;cursor:pointer}
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink)}
 button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-#ring{position:absolute;right:12px;top:calc(110px + env(safe-area-inset-top));width:120px;height:120px}
-#setup,#done{position:fixed;inset:0;overflow:auto;background:var(--bg);padding:calc(24px + env(safe-area-inset-top)) 20px 32px;z-index:5}
-#setup h1,#done h1{font-size:36px;line-height:1.05;margin:0 0 12px;font-weight:500}
-#setup p,#done p{color:var(--mute);max-width:60ch}
-label{display:block;font-size:14px;color:var(--mute);margin-top:14px}
+#ring{position:absolute;right:12px;top:calc(150px + env(safe-area-inset-top));width:120px;height:120px}
+.sheet{position:fixed;inset:0;overflow:auto;background:var(--bg);padding:calc(24px + env(safe-area-inset-top)) 20px 32px;z-index:5}
+.sheet h1{font-size:34px;line-height:1.05;margin:0 0 12px;font-weight:500}
+.sheet h2{font-size:20px;font-weight:500;margin:22px 0 6px}
+.sheet p,.sheet li{color:var(--mute);max-width:62ch}
+label{display:block;font-size:14px;color:var(--mute);margin-top:12px}
 input{width:100%;max-width:420px;background:#1d1d1c;color:var(--ink);border:1px solid #555;padding:8px}
-ol{padding-left:1.2em;max-width:60ch}li{margin:6px 0}
+.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px}.check input{width:24px;min-height:24px}
+.walls{display:grid;grid-template-columns:auto minmax(0,140px);gap:8px 12px;align-items:center;max-width:420px}
+ol{padding-left:1.2em}li{margin:6px 0}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .15s}
 #err{color:#ff8a8a}
@@ -41,33 +47,43 @@ ol{padding-left:1.2em;max-width:60ch}li{margin:6px 0}
 <div id="hud" class="hide">
   <svg id="aim" aria-hidden="true"></svg>
   <div id="say">Bereit<small></small></div>
+  <div id="q" role="status"></div>
   <svg id="ring" viewBox="-60 -60 120 120" aria-label="Abdeckung rundum"></svg>
   <div id="bar">
-    <div class="stat"><b id="nphotos">0</b>Fotos · Station <span id="nstation">1</span></div>
+    <div id="prog"><i></i></div>
+    <div class="stat"><b id="nphotos">0</b>Fotos · <span id="where">Rundumblick</span></div>
+    <button id="corner" type="button">Ecke</button>
     <button id="manual" type="button" class="ghost">Auslösen</button>
     <button id="next" type="button" class="ghost">Weiter</button>
-    <button id="finish" type="button">Fertig</button>
+    <button id="finish" type="button" class="ghost">Fertig</button>
   </div>
 </div>
 <div id="flash"></div>
 
-<section id="setup">
+<section id="setup" class="sheet">
   <h1>Raum fotografieren</h1>
-  <p>Die App sagt dir, wie du das Handy halten und wohin du gehen sollst, und löst selbst aus, wenn das Bild ruhig und scharf ist. Am Ende bekommst du ein ZIP für RealityScan, das du in deinen Cloud-Ordner teilst.</p>
+  <p>Die App plant die Aufnahme für dich: Erst drehst du dich einmal in der Raummitte und tippst an jeder Ecke. Daraus entsteht ein Plan mit Positionen an jeder Wand, an den Ecken und einem Weg quer durch den Raum. An jeder Position löst sie selbst aus, wenn das Bild ruhig und scharf ist.</p>
   <label for="room">Raumname</label><input id="room" value="Raum">
   <label for="step">Schrittweite entlang der Wand (m)</label><input id="step" type="number" step="0.1" inputmode="decimal" value="0.6">
+  <label class="check"><input type="checkbox" id="uw"> Ultraweitwinkel benutzen (mehr Raum pro Foto, etwas weniger Schärfe)</label>
+  <h2>Vorbereitung</h2>
   <ol>
-    <li>Licht an, Fenster nicht direkt ins Bild. Nichts bewegen, solange du fotografierst.</li>
-    <li>Stell dich mit etwa 1,5 bis 2 m Abstand vor eine Wand, Blick zur Wand. Dort ist Station 1.</li>
-    <li>Pro Station machst du 9 Fotos: oben, Mitte, unten, jeweils links, gerade, rechts. Folge dem gelben Punkt.</li>
-    <li>Dann einen Schritt seitlich nach rechts. So gehst du einmal ganz um den Raum herum.</li>
-    <li>Zum Schluss Decke und Boden aus der Raummitte.</li>
+    <li>Alle Lichter an, Vorhänge so, dass keine Sonne direkt hereinscheint. Spiegel abdecken.</li>
+    <li>Nichts im Raum bewegen, solange du fotografierst. Türen so lassen, wie sie im Modell sein sollen.</li>
+    <li>Für den Maßstab: eine Strecke ausmessen (z. B. Türbreite) oder die Aufmaß-Seite nutzen.</li>
   </ol>
-  <p id="err"></p>
-  <div class="row"><button id="start" type="button">Kamera starten</button><button id="resume" type="button" class="ghost hide">Letzte Aufnahme fortsetzen</button></div>
+  <p id="err" role="alert"></p>
+  <div class="row"><button id="start" type="button">Kamera starten</button><button id="resume" type="button" class="ghost hide">Fortsetzen</button></div>
 </section>
 
-<section id="done" class="hide">
+<section id="plansheet" class="sheet hide">
+  <h1>Wandlängen schätzen</h1>
+  <p>Grob reicht: Daraus berechnet die App, wie viele Positionen jede Wand bekommt. Wand 1 liegt zwischen der ersten und der zweiten Ecke, die du angetippt hast.</p>
+  <div class="walls" id="walllist"></div>
+  <div class="row"><button id="makeplan" type="button">Plan erstellen</button><button id="redo" type="button" class="ghost">Rundumblick wiederholen</button></div>
+</section>
+
+<section id="done" class="sheet hide">
   <h1>Aufnahme fertig</h1>
   <p id="summary"></p>
   <div class="row"><button id="share" type="button">An Cloud-App teilen</button><button id="download" type="button" class="ghost">ZIP speichern</button><button id="more" type="button" class="ghost">Weiter fotografieren</button></div>
@@ -80,20 +96,24 @@ ol{padding-left:1.2em;max-width:60ch}li{margin:6px 0}
 <script>
 {
 const $=i=>document.getElementById(i);
-// Ziele pro Station: Neigung (Grad, + nach oben) x Drehung relativ zur Stationsrichtung.
-const TILTS=[{p:25,n:"oben"},{p:0,n:"Mitte"},{p:-25,n:"unten"}];
-const YAWS=[{y:-25,n:"links"},{y:0,n:"gerade"},{y:25,n:"rechts"}];
-const FINAL=[{p:70,y:0,n:"Decke"},{p:70,y:120,n:"Decke"},{p:70,y:240,n:"Decke"},{p:-65,y:0,n:"Boden"},{p:-65,y:120,n:"Boden"},{p:-65,y:240,n:"Boden"}];
-const TOL=7, STEADY_MS=350, GYRO_MAX=12; // Grad, ms, Grad/s
+// ---------- Aufnahmemuster (siehe docs/aufnahme-recherche.md) ----------
+// Wand-Position: Rücken zur Wand, Blick zur Gegenwand. Drei Lagen: in der Hocke nach oben,
+// Augenhöhe gerade, Handy hoch nach unten; je drei Richtungen. Ecken: Blick in die Ecke.
+const STATION=[
+  {p:25,h:"in der Hocke"},{p:0,h:"auf Augenhöhe"},{p:-25,h:"Handy hoch über dem Kopf"}
+].flatMap(t=>[-30,0,30].map(y=>({p:t.p,y,n:`${t.h}, ${y<0?"links":y>0?"rechts":"gerade"}`})));
+const CORNER=[-35,-15,0,15,35].map(y=>({p:0,y,n:y<0?"links":y>0?"rechts":"gerade"})).concat([{p:30,y:0,n:"oben"},{p:-30,y:0,n:"unten"}]);
+const FINAL=[0,120,240].map(y=>({p:70,y,n:"Decke"})).concat([0,120,240].map(y=>({p:-65,y,n:"Boden"})));
+const TOL=7, STEADY_MS=350, GYRO_MAX=12, SURVEY_EVERY=25;
 const DB="roomscan-capture", ST="photos";
 let video=$("cam"), track=null, imgCap=null;
-let ori={yaw:0,pitch:0,roll:0,ok:false}, gyro=99, steadySince=0;
-let S={room:"Raum",step:0.6,station:1,heading:null,done:[],phase:"station",turned:0,lastHeading:null,photos:0,sharpRef:0};
-let busy=false, db=null;
+let ori={yaw:0,pitch:0,roll:0,ok:false}, gyro=99, steadySince=0, lastStepAt=0, accPrev=0, stepFlag=false;
+const fresh=()=>({room:"Raum",step:0.6,uw:false,phase:"survey",corners:[],surveyTurn:0,surveyLast:null,surveyBins:[],lengths:[],plan:[],idx:0,heading:null,done:[],photos:0,sharpRef:0,lumRef:0});
+let S=fresh(), busy=false, db=null, meta=[];
 
-// ---------- Speicher (IndexedDB) ----------
+// ---------- Speicher ----------
 function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(ST,{keyPath:"name"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
-const tx=(m)=>db.transaction(ST,m).objectStore(ST);
+const tx=m=>db.transaction(ST,m).objectStore(ST);
 const put=o=>new Promise((res,rej)=>{const r=tx("readwrite").put(o);r.onsuccess=res;r.onerror=()=>rej(r.error)});
 const all=()=>new Promise((res,rej)=>{const r=tx("readonly").getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 const clear=()=>new Promise(res=>{const r=tx("readwrite").clear();r.onsuccess=res});
@@ -102,8 +122,7 @@ const saveState=()=>{try{localStorage.setItem(DB,JSON.stringify(S))}catch(e){}};
 // ---------- Sensoren ----------
 function onOri(e){
   if(e.alpha==null||e.beta==null)return;
-  // Blickrichtung der Rückkamera (-z des Geräts) aus der Drehmatrix Z-X'-Y'' (W3C), Welt: x Ost, y Nord, z oben.
-  // alpha kann relativ zu einem beliebigen Start sein; für die Führung reichen relative Winkel.
+  // Blickrichtung der Rückkamera (-z) aus der Drehmatrix (W3C Z-X'-Y''); relative Winkel genügen.
   const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,g=(e.gamma||0)*r;
   const dx=-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g));
   const dy=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g));
@@ -111,10 +130,13 @@ function onOri(e){
   const yaw=(Math.atan2(dx,dy)/r+360)%360, pitch=Math.asin(Math.max(-1,Math.min(1,dz)))/r;
   ori={yaw,pitch,roll:Math.abs(pitch)<50?(e.gamma||0):0,ok:true};
 }
-function onMot(e){const r=e.rotationRate;if(!r)return;const g=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);gyro=g;
-  const now=performance.now();if(g>GYRO_MAX)steadySince=now;else if(!steadySince)steadySince=now}
-// iOS: Erlaubnis nur direkt im Klick (vor jedem await) anfragen, sonst passiert nichts.
-// Orientation und Motion teilen sich auf iOS eine Erlaubnis; eine Anfrage reicht.
+function onMot(e){
+  const r=e.rotationRate;if(r){gyro=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);const now=performance.now();if(gyro>GYRO_MAX)steadySince=now;else if(!steadySince)steadySince=now}
+  // Schritt-Erkennung für den Querweg: Spitze der Beschleunigung (inkl. Schwerkraft) über 11,5 m/s².
+  const a=e.accelerationIncludingGravity;if(!a)return;const m=Math.hypot(a.x||0,a.y||0,a.z||0),now=performance.now();
+  if(m>11.5&&accPrev<=11.5&&now-lastStepAt>350){lastStepAt=now;stepFlag=true}accPrev=m;
+}
+// iOS: Erlaubnis nur direkt im Klick anfragen (vor jedem await). Orientation und Motion teilen sich eine.
 function requestSensorPermission(){
   const E=window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==="function"?DeviceOrientationEvent
          :window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==="function"?DeviceMotionEvent:null;
@@ -127,129 +149,220 @@ function requestCamera(){
   if(!navigator.mediaDevices?.getUserMedia)return Promise.reject(new Error("Dieser Browser gibt keine Kamera frei. Bitte die Seite direkt in Safari öffnen (nicht in einer anderen App)."));
   return navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:3840},height:{ideal:2160}}});
 }
+// iPhones mit mehreren Linsen wechseln bei der "virtuellen" Rückkamera selbst die Linse. Das stört die
+// Photogrammetrie (andere Brennweite). Deshalb nach der Freigabe eine feste Linse wählen.
+async function pickLens(stream,ultra){
+  try{
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+    const back=devs.filter(d=>/back|rück|rear|environment/i.test(d.label));
+    const isUW=d=>/ultra/i.test(d.label), isVirtual=d=>/dual|triple|tele/i.test(d.label);
+    const want=back.find(d=>ultra?isUW(d):!isUW(d)&&!isVirtual(d));
+    const cur=stream.getVideoTracks()[0].getSettings().deviceId;
+    if(!want||want.deviceId===cur)return {stream,label:stream.getVideoTracks()[0].label};
+    const s2=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:want.deviceId},width:{ideal:3840},height:{ideal:2160}}});
+    stream.getTracks().forEach(t=>t.stop());
+    return {stream:s2,label:want.label};
+  }catch(e){return {stream,label:stream.getVideoTracks()[0]?.label||""}}
+}
 async function startCam(s){
   video.srcObject=s;track=s.getVideoTracks()[0];
   try{const c=track.getCapabilities?.()||{};const adv={};if(c.focusMode?.includes("continuous"))adv.focusMode="continuous";if(Object.keys(adv).length)await track.applyConstraints({advanced:[adv]})}catch(e){}
   if("ImageCapture" in window){try{imgCap=new ImageCapture(track)}catch(e){imgCap=null}}
   await video.play();
 }
-// Schärfe: Varianz des Laplace auf verkleinertem Graubild.
+
+// ---------- Bildprüfung: Schärfe, Struktur, Helligkeit ----------
 const probe=document.createElement("canvas");probe.width=160;probe.height=120;const pctx=probe.getContext("2d",{willReadFrequently:true});
-function sharpness(){if(!video.videoWidth)return 0;pctx.drawImage(video,0,0,160,120);const d=pctx.getImageData(0,0,160,120).data,g=new Float32Array(160*120);
-  for(let i=0;i<g.length;i++)g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;let s=0,s2=0,n=0;
-  for(let y=1;y<119;y++)for(let x=1;x<159;x++){const i=y*160+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-160]-g[i+160];s+=l;s2+=l*l;n++}
-  return s2/n-(s/n)**2}
+function analyse(){
+  if(!video.videoWidth)return {sharp:0,features:0,lum:0};
+  pctx.drawImage(video,0,0,160,120);const d=pctx.getImageData(0,0,160,120).data,W=160,H=120,g=new Float32Array(W*H);
+  let lum=0;for(let i=0;i<g.length;i++){g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;lum+=g[i]}lum/=g.length;
+  let s=0,s2=0,n=0;const L=new Float32Array(W*H);
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-W]-g[i+W];L[i]=Math.abs(l);s+=l;s2+=l*l;n++}
+  // Struktur: Anteil der 8x8-Kacheln mit deutlichem Kontrast (Merkmale für RealityScan).
+  let tiles=0,rich=0;for(let ty=0;ty<H;ty+=8)for(let tx=0;tx<W;tx+=8){let m=0;for(let y=ty;y<ty+8;y++)for(let x=tx;x<tx+8;x++)m=Math.max(m,L[y*W+x]||0);tiles++;if(m>18)rich++}
+  return {sharp:s2/n-(s/n)**2,features:rich/tiles,lum};
+}
 async function grab(){
   if(imgCap){try{return await imgCap.takePhoto()}catch(e){}}
   const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;c.getContext("2d").drawImage(video,0,0);
   return await new Promise(r=>c.toBlob(r,"image/jpeg",0.95));
 }
 
-// ---------- Führung ----------
+// ---------- Plan ----------
 const wrap=a=>((a%360)+540)%360-180;
-function targets(){
-  if(S.phase==="final")return FINAL.map((t,i)=>({key:"F"+i,p:t.p,y:t.y,n:t.n}));
-  return TILTS.flatMap(t=>YAWS.map(w=>({key:`S${S.station}_${t.n}_${w.n}`,p:t.p,y:w.y,n:`${t.n} ${w.n}`})));
+const cmean=(a,b)=>{const r=Math.PI/180;return (Math.atan2(Math.sin(a*r)+Math.sin(b*r),Math.cos(a*r)+Math.cos(b*r))/r+360)%360};
+function buildPlan(){
+  const C=S.corners,n=C.length,plan=[];
+  // Drehrichtung beim Rundumblick: rechtsherum (Winkel steigend) oder linksherum.
+  const dir=Math.sign(C.slice(1).reduce((s,c,i)=>s+wrap(c-C[i]),0))||1;
+  for(let i=0;i<n;i++){
+    const a=C[i],b=C[(i+1)%n],wall=cmean(a,b),len=Math.max(0.5,parseFloat(S.lengths[i])||3);
+    const k=Math.max(2,Math.round(len/S.step));
+    // Rücken zur Wand i: von Ecke i nach Ecke i+1 läuft man bei Rechtsdrehung nach links.
+    const side=dir>0?"links":"rechts";
+    for(let j=0;j<k;j++)plan.push({kind:"station",wall:i+1,pos:j+1,of:k,face:(wall+180)%360,side,first:j===0,len});
+    plan.push({kind:"corner",corner:(i+1)%n+1,face:b});
+  }
+  plan.push({kind:"cross"});
+  plan.push({kind:"final"});
+  S.plan=plan;S.idx=0;S.heading=null;S.done=[];
 }
-function nextTarget(){return targets().find(t=>!S.done.includes(t.key))}
+const cur=()=>S.plan[S.idx];
+function targetsFor(st){
+  if(!st)return [];
+  const base=st.kind==="station"?STATION:st.kind==="corner"?CORNER:st.kind==="final"?FINAL:[];
+  return base.map((t,i)=>({key:`${S.idx}_${i}`,p:t.p,y:t.y,n:t.n}));
+}
+function stepIntro(st){
+  if(st.kind==="station")return st.first
+    ?[`Wand ${st.wall}: geh in die Ecke, mit der sie beginnt`,`Rücken zur Wand (ca. 30 cm Abstand), Blick zur gegenüberliegenden Wand. Ca. ${st.len.toFixed(1)} m, ${st.of} Positionen, du gehst nach ${st.side}. Dann „Weiter“.`]
+    :[`Wand ${st.wall}: einen Schritt nach ${st.side} (${S.step.toFixed(1)} m)`,`Position ${st.pos} von ${st.of}. Rücken zur Wand, Blick zur Gegenwand. Dann „Weiter“.`];
+  if(st.kind==="corner")return [`Ecke ${st.corner}: ca. 1 m davor stellen, Blick in die Ecke`,"Dann „Weiter“."];
+  if(st.kind==="cross")return ["Querweg: von Wand 1 zur gegenüberliegenden Wand gehen","Langsam, Blick nach vorn. Die App löst nach jedem Schritt aus. Danach quer in die andere Richtung, dann „Weiter“."];
+  return ["Raummitte: Decke und Boden","Dann „Weiter“."];
+}
+
+// ---------- Führung ----------
+function nextTarget(){return targetsFor(cur()).find(t=>!S.done.includes(t.key))}
+function setSay(a,b){$("say").innerHTML="";$("say").append(document.createTextNode(a));const s=document.createElement("small");s.textContent=b||"";$("say").append(s)}
 function guide(){
-  const say=$("say");
-  if(!ori.ok){say.innerHTML="Warte auf Lagesensor<small>Handy hochkant halten. Ohne Sensor: „Auslösen“ von Hand.</small>";return null}
-  if(S.heading==null){say.innerHTML=`Station ${S.station}: Blick gerade zur Wand<small>Tippe auf „Weiter“, wenn du richtig stehst.</small>`;return null}
+  if(!ori.ok){setSay("Warte auf Lagesensor","Handy hochkant halten. Ohne Sensor: „Auslösen“ von Hand.");return null}
+  if(S.phase==="survey"){
+    const nc=S.corners.length,turned=Math.round(S.surveyTurn);
+    setSay(nc<3||turned<330?"Rundumblick: langsam einmal um dich drehen":"Rundumblick komplett",
+      nc<3||turned<330?`In der Raummitte stehen. An jeder Ecke auf „Ecke“ tippen. ${nc} Ecken, ${turned}° von 360°.`:`${nc} Ecken. „Weiter“ zum Plan.`);
+    return null;
+  }
+  const st=cur();
+  if(!st){setSay("Alles aufgenommen","Tippe auf „Fertig“.");return null}
+  if(S.heading==null){const [a,b]=stepIntro(st);setSay(a,b);return null}
+  if(st.kind==="cross"){setSay("Querweg: langsam gehen",`Nach jedem Schritt kurz ruhig halten. Dann „Weiter“.`);return {cross:true}}
   const t=nextTarget();
-  if(!t){
-    if(S.phase==="final"){say.innerHTML="Alles aufgenommen<small>Tippe auf „Fertig“.</small>";return null}
-    say.innerHTML=`Einen Schritt nach rechts (${S.step.toFixed(1)} m)<small>Weiter zur Wand blicken. Dann „Weiter“. Rundum: ${Math.round(S.turned)}° von 360°${S.turned>=380?" – Runde komplett, „Weiter“ startet Decke und Boden.":""}</small>`;return null}
-  const dy=wrap(S.heading+t.y-ori.yaw),dp=t.p-ori.pitch;
-  let hint=[];if(Math.abs(dp)>TOL)hint.push(dp>0?"nach oben neigen":"nach unten neigen");if(Math.abs(dy)>TOL)hint.push(dy>0?"nach rechts drehen":"nach links drehen");
+  if(!t){setSay("Position fertig","„Weiter“ für die nächste Position.");return null}
+  const dy=wrap(S.heading+t.y-ori.yaw),dp=t.p-ori.pitch,hint=[];
+  if(Math.abs(dp)>TOL)hint.push(dp>0?"nach oben neigen":"nach unten neigen");
+  if(Math.abs(dy)>TOL)hint.push(dy>0?"nach rechts drehen":"nach links drehen");
   if(Math.abs(ori.roll)>12)hint.push("Handy gerade halten");
-  say.innerHTML=`${t.n}: ${hint.length?hint.join(", "):"ruhig halten …"}<small>${S.phase==="final"?"Raummitte":"Station "+S.station} · ${targets().length-targets().filter(x=>!S.done.includes(x.key)).length} von ${targets().length}</small>`;
+  const tt=targetsFor(st);setSay(`${t.n}: ${hint.length?hint.join(", "):"ruhig halten …"}`,`${tt.filter(x=>S.done.includes(x.key)).length} von ${tt.length} Fotos hier`);
   return {t,dy,dp,on:Math.abs(dy)<=TOL&&Math.abs(dp)<=TOL&&Math.abs(ori.roll)<=12};
 }
 function drawAim(g){
-  const svg=$("aim"),W=innerWidth,H=innerHeight,cx=W/2,cy=H/2,k=Math.min(W,H)/70;
+  const W=innerWidth,H=innerHeight,cx=W/2,cy=H/2,k=Math.min(W,H)/70;
   let s=`<circle cx="${cx}" cy="${cy}" r="${TOL*k}" fill="none" stroke="#fff" stroke-width="2"/>`;
-  if(g){const x=cx+g.dy*k,y=cy-g.dp*k;s+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#ffe600" stroke-width="2" stroke-dasharray="6 6"/><circle cx="${x}" cy="${y}" r="16" fill="${g.on?"#ffe600":"none"}" stroke="#ffe600" stroke-width="4"/>`}
-  svg.innerHTML=s;
+  if(g&&g.t){const x=cx+g.dy*k,y=cy-g.dp*k;s+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#ffe600" stroke-width="2" stroke-dasharray="6 6"/><circle cx="${x}" cy="${y}" r="16" fill="${g.on?"#ffe600":"none"}" stroke="#ffe600" stroke-width="4"/>`}
+  $("aim").innerHTML=s;
 }
 function drawRing(){
-  // 36 Felder x 3 Neigungen: wie viele Fotos je Richtung.
   const bins={};for(const m of meta){const b=Math.floor(((m.yaw%360)+360)%360/10),r=m.pitch>12?2:m.pitch<-12?0:1;bins[b+"_"+r]=(bins[b+"_"+r]||0)+1}
   let s="";for(let r=0;r<3;r++)for(let b=0;b<36;b++){const n=bins[b+"_"+r]||0,a0=(b*10-90)*Math.PI/180,a1=((b+1)*10-90)*Math.PI/180,R0=22+r*12,R1=R0+10;
     const p=(R,a)=>`${(R*Math.cos(a)).toFixed(1)} ${(R*Math.sin(a)).toFixed(1)}`;
     s+=`<path d="M${p(R0,a0)} L${p(R1,a0)} A${R1} ${R1} 0 0 1 ${p(R1,a1)} L${p(R0,a1)} A${R0} ${R0} 0 0 0 ${p(R0,a0)}Z" fill="${n?(n>2?"#ffe600":"#8a7f1a"):"rgba(255,255,255,.15)"}"/>`}
+  for(const c of S.corners){const a=(c-90)*Math.PI/180;s+=`<circle cx="${(58*Math.cos(a)).toFixed(1)}" cy="${(58*Math.sin(a)).toFixed(1)}" r="3" fill="#fff"/>`}
   const a=(ori.yaw-90)*Math.PI/180;s+=`<line x1="0" y1="0" x2="${(20*Math.cos(a)).toFixed(1)}" y2="${(20*Math.sin(a)).toFixed(1)}" stroke="#fff" stroke-width="3"/>`;
   $("ring").innerHTML=s;
 }
-let meta=[];
+function updateBar(){
+  $("nphotos").textContent=S.photos;
+  const st=cur();
+  $("where").textContent=S.phase==="survey"?"Rundumblick":!st?"fertig":st.kind==="station"?`Wand ${st.wall}, Position ${st.pos}/${st.of}`:st.kind==="corner"?`Ecke ${st.corner}`:st.kind==="cross"?"Querweg":"Decke und Boden";
+  $("prog").firstChild.style.width=S.plan.length?Math.round(100*S.idx/S.plan.length)+"%":"0";
+  $("corner").classList.toggle("hide",S.phase!=="survey");
+}
+let qTimer=0;function quality(msg){$("q").textContent=msg;clearTimeout(qTimer);qTimer=setTimeout(()=>$("q").textContent="",4000)}
+
 async function shoot(key,label){
   if(busy)return;busy=true;
   try{
-    const sh=sharpness();
-    if(S.sharpRef&&sh<S.sharpRef*0.45){$("say").innerHTML="Unscharf – ruhiger halten<small>Mehr Licht hilft auch.</small>";return}
-    S.sharpRef=S.sharpRef?S.sharpRef*0.8+sh*0.2:sh;
+    const a=analyse();
+    if(S.sharpRef&&a.sharp<S.sharpRef*0.45){quality("Unscharf – ruhiger halten, mehr Licht hilft.");return}
+    S.sharpRef=S.sharpRef?S.sharpRef*0.8+a.sharp*0.2:a.sharp;
+    if(a.lum<45)quality("Sehr dunkel – mehr Licht machen.");
+    else if(S.lumRef&&Math.abs(a.lum-S.lumRef)/S.lumRef>0.35)quality("Belichtung springt (Fenster/Lampe im Bild?) – Richtung langsam ändern.");
+    else if(a.features<0.25)quality("Wenig Struktur hier (glatte Wand) – zusätzliche Fotos mit Kanten oder Gegenständen im Bild.");
+    S.lumRef=S.lumRef?S.lumRef*0.85+a.lum*0.15:a.lum;
     const blob=await grab();if(!blob)throw new Error("Kein Bild von der Kamera.");
-    S.photos++;const name=`IMG_${String(S.photos).padStart(4,"0")}.jpg`;
-    const m={name,key,label,station:S.phase==="final"?0:S.station,yaw:+ori.yaw.toFixed(1),pitch:+ori.pitch.toFixed(1),roll:+ori.roll.toFixed(1),sharpness:Math.round(sh),time:new Date().toISOString(),width:video.videoWidth,height:video.videoHeight};
+    S.photos++;const name=`IMG_${String(S.photos).padStart(4,"0")}.jpg`,st=cur();
+    const m={name,key,label,phase:S.phase,step:st?st.kind:null,wall:st?.wall??null,pos:st?.pos??null,
+      yaw:+ori.yaw.toFixed(1),pitch:+ori.pitch.toFixed(1),roll:+ori.roll.toFixed(1),
+      sharpness:Math.round(a.sharp),features:+a.features.toFixed(3),brightness:Math.round(a.lum),
+      time:new Date().toISOString(),width:video.videoWidth,height:video.videoHeight};
     await put({name,blob,meta:m});meta.push(m);
     if(key&&!S.done.includes(key))S.done.push(key);
     $("flash").style.opacity=.6;setTimeout(()=>$("flash").style.opacity=0,120);navigator.vibrate?.(30);
-    $("nphotos").textContent=S.photos;saveState();
-  }catch(e){$("say").innerHTML="Foto fehlgeschlagen<small>"+String(e.message||e).replace(/</g,"&lt;")+"</small>"}
+    saveState();updateBar();
+  }catch(e){quality("Foto fehlgeschlagen: "+(e.message||e))}
   finally{setTimeout(()=>busy=false,400)}
 }
+function steady(){return gyro<GYRO_MAX&&steadySince&&performance.now()-steadySince>STEADY_MS}
 function loop(){
+  // Rundumblick: Drehung mitzählen, alle 25° ein Foto (verbindet später die Wandstreifen).
+  if(S.phase==="survey"&&ori.ok){
+    if(S.surveyLast!=null)S.surveyTurn+=Math.abs(wrap(ori.yaw-S.surveyLast));S.surveyLast=ori.yaw;
+    const bin=Math.floor(ori.yaw/SURVEY_EVERY);if(Math.abs(ori.pitch)<15&&steady()&&!S.surveyBins.includes(bin)){S.surveyBins.push(bin);shoot("survey_"+bin,"Rundumblick")}
+  }
   const g=guide();drawAim(g);drawRing();
-  const now=performance.now();
-  if(g&&g.on&&gyro<GYRO_MAX&&steadySince&&now-steadySince>STEADY_MS)shoot(g.t.key,g.t.n);
+  if(g&&g.cross){if(stepFlag&&steady()){stepFlag=false;shoot(null,"Querweg")}}
+  else if(g&&g.on&&steady())shoot(g.t.key,g.t.n);
   requestAnimationFrame(loop);
 }
+
+// ---------- Bedienung ----------
+$("corner").onclick=()=>{if(!ori.ok)return;const y=ori.yaw;if(S.corners.some(c=>Math.abs(wrap(c-y))<20)){quality("Diese Ecke hast du schon.");return}S.corners.push(+y.toFixed(1));navigator.vibrate?.(20);saveState()};
+function openPlanSheet(){
+  const n=S.corners.length;S.lengths=S.lengths.length===n?S.lengths:Array(n).fill("3");
+  const list=$("walllist");list.innerHTML="";
+  for(let i=0;i<n;i++){const l=document.createElement("label");l.htmlFor="wl"+i;l.textContent=`Wand ${i+1} (Ecke ${i+1} → ${(i+1)%n+1}), ca. m`;
+    const inp=document.createElement("input");inp.id="wl"+i;inp.type="number";inp.step="0.1";inp.inputMode="decimal";inp.value=S.lengths[i];inp.oninput=()=>{S.lengths[i]=inp.value;saveState()};list.append(l,inp)}
+  $("plansheet").classList.remove("hide");
+}
+$("makeplan").onclick=()=>{buildPlan();S.phase="plan";saveState();$("plansheet").classList.add("hide");updateBar()};
+$("redo").onclick=()=>{S.corners=[];S.surveyTurn=0;S.surveyLast=null;$("plansheet").classList.add("hide");saveState()};
 $("next").onclick=()=>{
-  if(S.heading==null){S.heading=ori.yaw;S.lastHeading=ori.yaw;saveState();return}
-  if(nextTarget()){$("say").innerHTML="Erst alle Fotos dieser Station<small>Oder „Auslösen“ von Hand.</small>";return}
-  if(S.phase==="final")return;
-  if(S.turned>=380){S.phase="final";S.heading=ori.yaw;saveState();return}
-  // Drehung seit der letzten Station mitzählen (Raum gegen den Uhrzeigersinn umrunden = Blickrichtung dreht nach links/rechts je nach Seite).
-  S.turned+=Math.abs(wrap(ori.yaw-S.lastHeading));S.lastHeading=ori.yaw;
-  S.station++;S.heading=ori.yaw;$("nstation").textContent=S.station;saveState();
+  if(S.phase==="survey"){if(S.corners.length<3){quality("Mindestens 3 Ecken antippen.");return}if(S.surveyTurn<330){quality("Erst einmal ganz herumdrehen.");return}openPlanSheet();return}
+  const st=cur();if(!st)return;
+  if(S.heading==null){S.heading=ori.yaw;if(st.face!=null&&Math.abs(wrap(ori.yaw-st.face))>50)quality("Blickrichtung passt nicht ganz zum Plan – ok, wenn du richtig stehst.");saveState();return}
+  if(nextTarget()&&st.kind!=="cross"){quality("Erst alle Fotos dieser Position (oder „Auslösen“).");return}
+  S.idx++;S.heading=null;saveState();updateBar();
 };
 $("manual").onclick=()=>shoot(null,"manuell");
-$("finish").onclick=async()=>{const n=(await all()).length;$("summary").textContent=`${n} Fotos aus ${S.station} Stationen. RealityScan braucht für einen Raum meist 150 bis 500 Fotos.`;$("done").classList.remove("hide")};
+$("finish").onclick=async()=>{const n=(await all()).length;const walls=new Set(meta.filter(m=>m.step==="station").map(m=>m.wall)).size;
+  $("summary").textContent=`${n} Fotos, ${walls} von ${S.corners.length||"?"} Wänden. RealityScan braucht für einen Raum meist 150 bis 400 Fotos.${S.idx<S.plan.length?" Der Plan ist noch nicht ganz abgearbeitet.":""}`;$("done").classList.remove("hide")};
 $("more").onclick=()=>$("done").classList.add("hide");
 $("wipe").onclick=async()=>{if($("wipe").dataset.sure!=="1"){$("wipe").dataset.sure="1";$("wipe").textContent="Wirklich alle Fotos löschen?";return}
-  await clear();meta=[];S={...S,station:1,heading:null,done:[],phase:"station",turned:0,photos:0,sharpRef:0};saveState();location.reload()};
+  await clear();meta=[];S=fresh();saveState();location.reload()};
 
 async function buildZip(){
   const items=await all();items.sort((a,b)=>a.name.localeCompare(b.name));
   const zip=new JSZip(),dir=zip.folder("images");items.forEach(it=>dir.file(it.name,it.blob));
-  zip.file("capture.json",JSON.stringify({format:"roomscan-capture",version:1,device:"web",lidar:false,room:S.room,step_m:S.step,stations:S.station,created:new Date().toISOString(),userAgent:navigator.userAgent,photos:items.map(i=>i.meta)},null,2));
+  zip.file("capture.json",JSON.stringify({format:"roomscan-capture",version:2,device:"web",lidar:false,room:S.room,step_m:S.step,
+    lens:S.lens||"",corners_deg:S.corners,wall_lengths_m:S.lengths.map(Number),plan_done:S.idx,plan_total:S.plan.length,
+    created:new Date().toISOString(),userAgent:navigator.userAgent,photos:items.map(i=>i.meta)},null,2));
   $("zipmsg").textContent="Packe ZIP …";
   const blob=await zip.generateAsync({type:"blob",compression:"STORE"},m=>{$("zipmsg").textContent=`Packe ZIP … ${Math.round(m.percent)} %`});
-  const stamp=new Date();const p=n=>String(n).padStart(2,"0");
-  const name=`capture_${S.room.replace(/[^\wäöüÄÖÜ-]+/g,"_")}_${stamp.getFullYear()}${p(stamp.getMonth()+1)}${p(stamp.getDate())}_${p(stamp.getHours())}${p(stamp.getMinutes())}.zip`;
+  const d=new Date(),p=n=>String(n).padStart(2,"0");
+  const name=`capture_${S.room.replace(/[^\wäöüÄÖÜ-]+/g,"_")}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.zip`;
   $("zipmsg").textContent=`${name} · ${(blob.size/1048576).toFixed(0)} MB`;
   return new File([blob],name,{type:"application/zip"});
 }
-$("share").onclick=async()=>{try{const f=await buildZip();if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f],title:f.name});else{$("zipmsg").textContent+=" · Teilen geht in diesem Browser nicht, nimm „ZIP speichern“."}}catch(e){if(e.name!=="AbortError")$("zipmsg").textContent="Teilen fehlgeschlagen: "+e.message}};
+$("share").onclick=async()=>{try{const f=await buildZip();if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f],title:f.name});else $("zipmsg").textContent+=" · Teilen geht hier nicht, nimm „ZIP speichern“."}catch(e){if(e.name!=="AbortError")$("zipmsg").textContent="Teilen fehlgeschlagen: "+e.message}};
 $("download").onclick=async()=>{const f=await buildZip();const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
 
 async function begin(resume){
   const msg=t=>{$("err").textContent=t};
   if(!window.isSecureContext){msg("Die Seite muss über https geöffnet werden, sonst gibt der Browser die Kamera nicht frei.");return}
-  // Beides sofort im Klick anstoßen (iOS verlangt das), erst danach warten.
-  const sensP=requestSensorPermission();
-  const camP=requestCamera();
+  const sensP=requestSensorPermission(), camP=requestCamera();   // beides sofort im Klick (iOS)
   msg("Starte Kamera … bitte Zugriff auf Kamera und Bewegung erlauben.");
   try{
-    const sens=await sensP;
-    if(sens==="granted")listenSensors();
-    const stream=await camP;
+    const sens=await sensP;if(sens==="granted")listenSensors();
+    const ultra=resume?!!S.uw:$("uw").checked;
+    const {stream,label}=await pickLens(await camP,ultra);
     await startCam(stream);
     db=db||await openDB();
-    if(!resume){await clear();S={room:$("room").value||"Raum",step:parseFloat($("step").value)||0.6,station:1,heading:null,done:[],phase:"station",turned:0,lastHeading:null,photos:0,sharpRef:0}}
-    meta=(await all()).map(i=>i.meta);
-    msg(sens==="granted"?"":"Bewegungssensor nicht erlaubt: Führung aus, „Auslösen“ von Hand. (Safari: Einstellungen > Apps > Safari > Bewegungs- & Ausrichtungszugriff)");
-    $("setup").classList.add("hide");$("hud").classList.remove("hide");$("nphotos").textContent=S.photos;$("nstation").textContent=S.station;saveState();
+    if(!resume){await clear();S=fresh();S.room=$("room").value||"Raum";S.step=parseFloat($("step").value)||0.6;S.uw=ultra}
+    S.lens=label;meta=(await all()).map(i=>i.meta);
+    msg(sens==="granted"?"":"Bewegungssensor nicht erlaubt: Führung aus, „Auslösen“ von Hand. (Einstellungen > Apps > Safari > Bewegungs- & Ausrichtungszugriff)");
+    $("setup").classList.add("hide");$("hud").classList.remove("hide");saveState();updateBar();
     requestAnimationFrame(loop);
   }catch(e){
     const n=e&&e.name;
@@ -259,7 +372,7 @@ async function begin(resume){
 }
 $("start").onclick=()=>begin(false);
 $("resume").onclick=()=>begin(true);
-try{const s=JSON.parse(localStorage.getItem(DB));if(s&&s.photos>0){S=s;$("resume").classList.remove("hide");$("resume").textContent=`Fortsetzen (${s.photos} Fotos, ${s.room})`}}catch(e){}
+try{const s=JSON.parse(localStorage.getItem(DB));if(s&&s.photos>0&&s.phase){S={...fresh(),...s};$("resume").classList.remove("hide");$("resume").textContent=`Fortsetzen (${s.photos} Fotos, ${s.room})`}}catch(e){}
 }
 </script>
 </body>
