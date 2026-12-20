@@ -51,7 +51,7 @@ ol{padding-left:1.2em}li{margin:6px 0}
   <svg id="ring" viewBox="-60 -60 120 120" aria-label="Abdeckung rundum"></svg>
   <div id="bar">
     <div id="prog"><i></i></div>
-    <div class="stat"><b id="nphotos">0</b>Fotos · <span id="where">Rundumblick</span></div>
+    <div class="stat"><b id="nphotos">0</b>Fotos · <span id="where">Rundumblick</span><span id="pcstat"></span></div>
     <button id="corner" type="button">Ecke</button>
     <button id="manual" type="button" class="ghost">Auslösen</button>
     <button id="next" type="button" class="ghost">Weiter</button>
@@ -72,6 +72,7 @@ ol{padding-left:1.2em}li{margin:6px 0}
     <li>Nichts im Raum bewegen, solange du fotografierst. Türen so lassen, wie sie im Modell sein sollen.</li>
     <li>Für den Maßstab: eine Strecke ausmessen (z. B. Türbreite) oder die Aufmaß-Seite nutzen.</li>
   </ol>
+  <p id="pcinfo" class="hide"></p>
   <p id="err" role="alert"></p>
   <div class="row"><button id="start" type="button">Kamera starten</button><button id="resume" type="button" class="ghost hide">Fortsetzen</button></div>
 </section>
@@ -86,9 +87,11 @@ ol{padding-left:1.2em}li{margin:6px 0}
 <section id="done" class="sheet hide">
   <h1>Aufnahme fertig</h1>
   <p id="summary"></p>
+  <div class="row hide" id="pcrow"><button id="topc" type="button">An PC senden</button></div>
+  <p id="pcmsg"></p>
   <div class="row"><button id="share" type="button">An Cloud-App teilen</button><button id="download" type="button" class="ghost">ZIP speichern</button><button id="more" type="button" class="ghost">Weiter fotografieren</button></div>
   <p id="zipmsg"></p>
-  <p>Teile das ZIP in den OneDrive-Ordner <b>RaumScan/Eingang</b>. Der PC baut daraus das Modell und gibt es an Unreal.</p>
+  <p>Mit PC-Verbindung (QR-Code von <b>raumscan_empfang.py</b>): „An PC senden“. Sonst das ZIP in den OneDrive-Ordner <b>RaumScan/Eingang</b> teilen. Der PC baut daraus das Modell und gibt es an Unreal.</p>
   <div class="row"><button id="wipe" type="button" class="ghost">Aufnahme verwerfen</button></div>
 </section>
 
@@ -108,7 +111,7 @@ const TOL=7, STEADY_MS=350, GYRO_MAX=12, SURVEY_EVERY=25;
 const DB="roomscan-capture", ST="photos";
 let video=$("cam"), track=null, imgCap=null;
 let ori={yaw:0,pitch:0,roll:0,ok:false}, gyro=99, steadySince=0, lastStepAt=0, accPrev=0, stepFlag=false;
-const fresh=()=>({room:"Raum",step:0.6,uw:false,phase:"survey",corners:[],surveyTurn:0,surveyLast:null,surveyBins:[],lengths:[],plan:[],idx:0,heading:null,done:[],photos:0,sharpRef:0,lumRef:0});
+const fresh=()=>({room:"Raum",step:0.6,uw:false,phase:"survey",corners:[],surveyTurn:0,surveyLast:null,surveyBins:[],lengths:[],plan:[],idx:0,heading:null,done:[],photos:0,sharpRef:0,lumRef:0,cid:"",sent:[]});
 let S=fresh(), busy=false, db=null, meta=[];
 
 // ---------- Speicher ----------
@@ -287,7 +290,7 @@ async function shoot(key,label){
       yaw:+ori.yaw.toFixed(1),pitch:+ori.pitch.toFixed(1),roll:+ori.roll.toFixed(1),
       sharpness:Math.round(a.sharp),features:+a.features.toFixed(3),brightness:Math.round(a.lum),
       time:new Date().toISOString(),width:video.videoWidth,height:video.videoHeight};
-    await put({name,blob,meta:m});meta.push(m);
+    await put({name,blob,meta:m});meta.push(m);pcEnqueue(name);pcShow();
     if(key&&!S.done.includes(key))S.done.push(key);
     $("flash").style.opacity=.6;setTimeout(()=>$("flash").style.opacity=0,120);navigator.vibrate?.(30);
     saveState();updateBar();
@@ -329,15 +332,59 @@ $("manual").onclick=()=>shoot(null,"manuell");
 $("finish").onclick=async()=>{const n=(await all()).length;const walls=new Set(meta.filter(m=>m.step==="station").map(m=>m.wall)).size;
   $("summary").textContent=`${n} Fotos, ${walls} von ${S.corners.length||"?"} Wänden. RealityScan braucht für einen Raum meist 150 bis 400 Fotos.${S.idx<S.plan.length?" Der Plan ist noch nicht ganz abgearbeitet.":""}`;$("done").classList.remove("hide")};
 $("more").onclick=()=>$("done").classList.add("hide");
+$("topc").onclick=async()=>{const b=$("topc");b.disabled=true;try{await pcFinish()}catch(e){$("pcmsg").textContent="Senden fehlgeschlagen: "+(e.message||e)}finally{b.disabled=false}};
 $("wipe").onclick=async()=>{if($("wipe").dataset.sure!=="1"){$("wipe").dataset.sure="1";$("wipe").textContent="Wirklich alle Fotos löschen?";return}
   await clear();meta=[];S=fresh();saveState();location.reload()};
 
+function captureJson(items){return {format:"roomscan-capture",version:2,device:"web",lidar:false,room:S.room,step_m:S.step,
+    lens:S.lens||"",corners_deg:S.corners,wall_lengths_m:S.lengths.map(Number),plan_done:S.idx,plan_total:S.plan.length,
+    created:new Date().toISOString(),userAgent:navigator.userAgent,capture_id:S.cid,photos:items.map(i=>i.meta)}}
+// ---------- Direkt an den PC (QR-Code von raumscan_empfang.py) ----------
+// Der QR-Link traegt #empfang=<https-Adresse des PCs>&s=<Sitzungsschluessel>. Jedes Foto geht sofort hoch,
+// bei Netzproblemen wird es spaeter erneut versucht; die Fotos bleiben bis dahin im Handy gespeichert.
+const PCKEY="roomscan-empfang";
+let pc=null,pcQueue=[],pcBusy=false,pcWait=0;
+try{const h=new URLSearchParams(location.hash.slice(1));
+  if(h.get("empfang")&&h.get("s")){const u=h.get("empfang");if(/^https:\/\//.test(u)||/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)){
+    localStorage.setItem(PCKEY,JSON.stringify({url:u.replace(/\/$/,""),s:h.get("s"),at:Date.now()}))}
+    history.replaceState(null,"",location.pathname+location.search)}
+  const v=JSON.parse(localStorage.getItem(PCKEY)||"null");if(v&&Date.now()-v.at<24*3600e3)pc=v}catch(e){}
+const pcApi=p=>`${pc.url}/api/${encodeURIComponent(pc.s)}/${p}`;
+function pcShow(){if(!pc)return;const n=S.sent.length,t=S.photos;$("pcstat").textContent=` · PC ${n}/${t}`;
+  $("pcstat").style.color=pcWait?"#e67e22":""}
+async function pcPing(){if(!pc)return;const el=$("pcinfo");el.classList.remove("hide");el.textContent="Verbinde mit PC …";
+  try{const r=await fetch(pcApi("ping"),{cache:"no-store"});if(!r.ok)throw new Error(r.status===403?"Sitzung abgelaufen – QR-Code neu scannen":"HTTP "+r.status);
+    const j=await r.json();el.textContent=`✓ Mit PC „${j.name}“ verbunden: Fotos gehen direkt dorthin.`;$("pcrow").classList.remove("hide")}
+  catch(e){el.textContent="PC nicht erreichbar ("+(e.message||e)+"). Fotos bleiben im Handy und gehen später hoch."}}
+function pcEnqueue(name){if(!pc||S.sent.includes(name)||pcQueue.includes(name))return;pcQueue.push(name);pcPump()}
+async function pcPump(){
+  if(pcBusy||!pc)return;pcBusy=true;
+  try{while(pcQueue.length){const name=pcQueue[0];
+    const rec=await new Promise((res,rej)=>{const r=tx("readonly").get(name);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+    if(!rec){pcQueue.shift();continue}
+    try{const r=await fetch(pcApi(`${S.cid}/file/${name}`),{method:"POST",body:rec.blob,headers:{"Content-Type":"image/jpeg"}});
+      if(r.status===403){pcWait=1;pcShow();$("pcinfo").textContent="Sitzung am PC abgelaufen – QR-Code neu scannen.";break}
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      pcQueue.shift();if(!S.sent.includes(name))S.sent.push(name);pcWait=0;saveState();pcShow()}
+    catch(e){pcWait=Math.min(30000,(pcWait||1000)*2);pcShow();await new Promise(r=>setTimeout(r,pcWait))}}}
+  finally{pcBusy=false}}
+async function pcFinish(){
+  const msg=t=>{$("pcmsg").textContent=t};
+  for(let round=0;round<3;round++){
+    const items=await all();items.sort((a,b)=>a.name.localeCompare(b.name));
+    items.forEach(i=>pcEnqueue(i.name));
+    while(pcQueue.length){msg(`Übertrage … ${S.sent.length}/${items.length}`);await new Promise(r=>setTimeout(r,500))}
+    msg("Schließe Aufnahme am PC ab …");
+    const r=await fetch(pcApi(`${S.cid}/done`),{method:"POST",body:JSON.stringify(captureJson(items)),headers:{"Content-Type":"application/json"}});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){msg(`✓ Am PC angekommen: ${j.photos??items.length} Fotos (${j.folder||""}). Der PC baut daraus das Modell.`);return}
+    if(r.status===409&&j.missing){S.sent=S.sent.filter(n=>!j.missing.includes(n));saveState();continue}
+    throw new Error(j.error||("HTTP "+r.status))}
+  throw new Error("Fotos kamen nach drei Versuchen nicht vollständig an.")}
 async function buildZip(){
   const items=await all();items.sort((a,b)=>a.name.localeCompare(b.name));
   const zip=new JSZip(),dir=zip.folder("images");items.forEach(it=>dir.file(it.name,it.blob));
-  zip.file("capture.json",JSON.stringify({format:"roomscan-capture",version:2,device:"web",lidar:false,room:S.room,step_m:S.step,
-    lens:S.lens||"",corners_deg:S.corners,wall_lengths_m:S.lengths.map(Number),plan_done:S.idx,plan_total:S.plan.length,
-    created:new Date().toISOString(),userAgent:navigator.userAgent,photos:items.map(i=>i.meta)},null,2));
+  zip.file("capture.json",JSON.stringify(captureJson(items),null,2));
   $("zipmsg").textContent="Packe ZIP …";
   const blob=await zip.generateAsync({type:"blob",compression:"STORE"},m=>{$("zipmsg").textContent=`Packe ZIP … ${Math.round(m.percent)} %`});
   const d=new Date(),p=n=>String(n).padStart(2,"0");
@@ -360,7 +407,8 @@ async function begin(resume){
     await startCam(stream);
     db=db||await openDB();
     if(!resume){await clear();S=fresh();S.room=$("room").value||"Raum";S.step=parseFloat($("step").value)||0.6;S.uw=ultra}
-    S.lens=label;meta=(await all()).map(i=>i.meta);
+    if(!S.cid)S.cid=new Date().toISOString().replace(/\D/g,"").slice(0,12)+"-"+Math.random().toString(36).slice(2,8);
+    S.lens=label;meta=(await all()).map(i=>i.meta);meta.forEach(m=>pcEnqueue(m.name));pcShow();
     msg(sens==="granted"?"":"Bewegungssensor nicht erlaubt: Führung aus, „Auslösen“ von Hand. (Einstellungen > Apps > Safari > Bewegungs- & Ausrichtungszugriff)");
     $("setup").classList.add("hide");$("hud").classList.remove("hide");saveState();updateBar();
     requestAnimationFrame(loop);
@@ -371,6 +419,7 @@ async function begin(resume){
   }
 }
 $("start").onclick=()=>begin(false);
+pcPing();
 $("resume").onclick=()=>begin(true);
 try{const s=JSON.parse(localStorage.getItem(DB));if(s&&s.photos>0&&s.phase){S={...fresh(),...s};$("resume").classList.remove("hide");$("resume").textContent=`Fortsetzen (${s.photos} Fotos, ${s.room})`}}catch(e){}
 }
