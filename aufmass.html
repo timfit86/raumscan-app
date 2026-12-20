@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raum aufnehmen</title>
+<meta name="claude:search" content="Ein Werkzeug zum Aufmessen eines Raums auf dem Handy: Wände mit Länge und Knickwinkel eingeben, Türen, Fenster und Möbel ergänzen und den Grundriss live als Zeichnung sehen. Das Ergebnis wird als JSON im Format roomscan v1 gespeichert, das ein Unreal-Engine-Plugin in Wände, Böden und Platzhalter umwandelt. Ähnlich einer Grundriss-App oder einem digitalen Aufmaßblatt.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#eee);--plane:light-dark(#d8d8d4,#2b2b29);--line:light-dark(#111,#e6e6e2);--mute:light-dark(#5a5a56,#a5a5a0);--acc:#ffe600;--err:light-dark(#b00020,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between;padding:16px clamp(16px,4vw,40px) 8px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.05;margin:0;font-weight:500}
+header p{margin:0;color:var(--mute);font-size:15px}
+main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#planbox{background:var(--plane);position:relative;min-height:48vh}
+@media(min-width:861px){#planbox{position:sticky;top:0;height:100vh}}
+canvas{display:block;width:100%;height:100%;min-height:48vh;touch-action:manipulation}
+#hint{position:absolute;left:12px;bottom:10px;right:12px;font-size:13px;color:var(--mute)}
+#stats{position:absolute;left:12px;top:10px;display:flex;gap:16px;flex-wrap:wrap}
+#stats b{display:block;font-size:26px;line-height:1;font-weight:500}#stats span{font-size:13px;color:var(--mute)}
+section{padding:16px clamp(16px,3vw,28px);border-bottom:1px solid var(--plane)}
+h2{font-size:20px;font-weight:500;margin:0 0 10px}
+label{font-size:13px;color:var(--mute);display:block}
+input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:0;min-height:44px;padding:6px 8px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible,canvas:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{cursor:pointer;width:auto;padding:6px 14px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ghost{background:transparent;color:var(--ink)}
+button.x{background:transparent;color:var(--mute);border-color:transparent;padding:6px 10px}
+button.on{background:var(--acc);color:#111;border-color:#111}
+.row{display:grid;gap:6px;align-items:end;margin-bottom:8px}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wall{grid-template-columns:2.2em minmax(0,1fr) minmax(0,1fr) 44px}
+.open{grid-template-columns:repeat(3,minmax(0,1fr)) 44px}
+.obj{grid-template-columns:repeat(3,minmax(0,1fr)) 44px}
+.card{border-left:3px solid var(--plane);padding-left:10px;margin-bottom:14px}
+.num{font-weight:700;align-self:center;text-align:center}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.check{display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--ink);font-size:15px}.check input{width:22px;min-height:22px}
+.warn{color:var(--err);font-size:14px;margin:6px 0 0}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+textarea{width:100%;height:140px;font:13px/1.4 ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--plane)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Raum aufnehmen</h1>
+  <p>Aufmaß ohne LiDAR, mit Maßband oder Laser. Export für Unreal als roomscan v1.</p>
+</header>
+<main>
+  <div id="planbox">
+    <canvas id="plan" tabindex="0" aria-label="Grundriss des Raums"></canvas>
+    <div id="stats"></div>
+    <div id="hint">Im Modus „Möbel setzen“ tippst du in den Grundriss, um ein Möbelstück zu platzieren.</div>
+  </div>
+  <div>
+    <section>
+      <h2>Raum</h2>
+      <div class="row g3">
+        <div><label for="rname">Name</label><input id="rname" value="Wohnzimmer"></div>
+        <div><label for="rceil">Deckenhöhe m</label><input id="rceil" type="number" step="0.01" inputmode="decimal" value="2.5"></div>
+        <div><label for="rthick">Wandstärke m</label><input id="rthick" type="number" step="0.01" inputmode="decimal" value="0.12"></div>
+      </div>
+      <div class="bar"><button class="ghost" id="undo" type="button">Rückgängig</button><button class="ghost" id="reset" type="button">Neuer Raum</button></div>
+    </section>
+    <section>
+      <h2>Wände</h2>
+      <p class="note">Geh im Raum gegen den Uhrzeigersinn herum. Knick = wie weit du an der Ecke nach links drehst (90 für eine normale Ecke, negativ nach rechts).</p>
+      <div id="walls"></div>
+      <div class="bar"><button id="addwall" type="button">Wand hinzufügen</button></div>
+      <label class="check"><input type="checkbox" id="closed" checked> Letzte Wand automatisch zum Anfang schließen</label>
+      <p class="warn" id="gapwarn"></p>
+    </section>
+    <section>
+      <h2>Türen und Fenster</h2>
+      <div id="opens"></div>
+      <div class="bar"><button id="adddoor" type="button">Tür</button><button id="addwin" type="button" class="ghost">Fenster</button><button id="addgap" type="button" class="ghost">Durchgang</button></div>
+    </section>
+    <section>
+      <h2>Möbel</h2>
+      <div id="objs"></div>
+      <div class="bar"><button id="placemode" type="button" class="ghost">Möbel setzen</button><select id="cat" aria-label="Möbelart" style="width:auto"></select></div>
+    </section>
+    <section>
+      <h2>Export</h2>
+      <div class="bar"><button id="save" type="button">Datei speichern</button><button id="copy" type="button" class="ghost">JSON kopieren</button></div>
+      <p class="note" id="exportmsg">In Unreal: Tool „RoomScanToolset.import_room_scan“ oder im Python-Fenster importer.import_scan(Pfad).</p>
+      <textarea id="out" readonly aria-label="Scan als JSON"></textarea>
+    </section>
+  </div>
+</main>
+<script>
+{
+const CATS={sofa:[2.2,0.9,0.8],table:[1.2,0.8,0.75],chair:[0.5,0.5,0.9],bed:[1.6,2.0,0.5],cabinet:[1.0,0.6,2.0],shelf:[0.8,0.35,1.8],counter:[2.0,0.6,0.9],bar:[3.0,0.6,1.1],tv:[1.4,0.1,0.8],other:[0.6,0.6,0.6]};
+const CATNAME={sofa:"Sofa",table:"Tisch",chair:"Stuhl",bed:"Bett",cabinet:"Schrank",shelf:"Regal",counter:"Theke/Küche",bar:"Bartresen",tv:"Fernseher",other:"Sonstiges"};
+const OPDEF={door:{width:0.9,height:2.0,sill:0},window:{width:1.2,height:1.2,sill:0.9},opening:{width:1.0,height:2.1,sill:0}};
+const OPNAME={door:"Tür",window:"Fenster",opening:"Durchgang"};
+const KEY="roomscan-draft-v1";
+const $=i=>document.getElementById(i);
+const fresh=()=>({name:"Wohnzimmer",ceil:2.5,thick:0.12,closed:true,segs:[{len:5,turn:0},{len:4,turn:90},{len:5,turn:90}],opens:[{type:"door",wall:0,offset:0.5,width:0.9,height:2.0,sill:0}],objs:[]});
+let S, hist=[], placing=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=(v,d=0)=>{const n=parseFloat(String(v).replace(",","."));return isFinite(n)?n:d};
+const r3=n=>Math.round(n*1000)/1000;
+
+function pts(){let x=0,y=0,h=0;const p=[[0,0]];S.segs.forEach((s,i)=>{if(i>0)h+=num(s.turn)*Math.PI/180;x+=num(s.len)*Math.cos(h);y+=num(s.len)*Math.sin(h);p.push([r3(x),r3(y)])});return p}
+function walls(){const p=pts(),w=[];for(let i=0;i<S.segs.length;i++)w.push({id:"w"+(i+1),start:p[i],end:p[i+1]});
+  if(S.closed&&S.segs.length>=2){const a=p[p.length-1];if(Math.hypot(a[0],a[1])>0.01)w.push({id:"w"+(w.length+1),start:a,end:[0,0]})}return w}
+const wlen=w=>Math.hypot(w.end[0]-w.start[0],w.end[1]-w.start[1]);
+function area(poly){let a=0;poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];a+=p[0]*q[1]-q[0]*p[1]});return a/2}
+
+function scan(){const W=walls(),warn=[];
+  const ops=S.opens.filter(o=>W[o.wall]).map(o=>{const w=W[o.wall],L=wlen(w);const r={type:o.type,wall:w.id,offset:num(o.offset),width:num(o.width),height:num(o.height)};if(o.type==="window")r.sill=num(o.sill);
+    if(r.offset<0||r.offset+r.width>L+1e-6)warn.push(`${OPNAME[o.type]} auf Wand ${o.wall+1} ragt über die Wand (${L.toFixed(2)} m).`);
+    if((r.sill||0)+r.height>num(S.ceil)+1e-6)warn.push(`${OPNAME[o.type]} auf Wand ${o.wall+1} ist höher als die Decke.`);return r});
+  const room={name:S.name||"Raum",floor_height:0,ceiling_height:num(S.ceil,2.5),walls:W.map(w=>({...w,thickness:num(S.thick,0.12)})),openings:ops,
+    objects:S.objs.map(o=>({category:o.cat,center:[r3(o.x),r3(o.y),r3(num(o.h)/2)],size:[num(o.w),num(o.d),num(o.h)],yaw_deg:num(o.yaw)})),photos:[]};
+  return {data:{format:"roomscan",version:1,source:"web-manual",captured_at:new Date().toISOString(),units:"m",rooms:[room]},warn}}
+
+function push(){hist.push(JSON.stringify(S));if(hist.length>60)hist.shift()}
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+function renderLists(){
+  $("walls").innerHTML=S.segs.map((s,i)=>`<div class="row wall"><div class="num">${i+1}</div><div><label for="wl${i}">Länge m</label><input id="wl${i}" data-k="len" data-i="${i}" type="number" step="0.01" inputmode="decimal" value="${esc(s.len)}"></div><div><label for="wt${i}">Knick °</label><input id="wt${i}" data-k="turn" data-i="${i}" type="number" step="1" inputmode="decimal" value="${esc(s.turn)}" ${i===0?"disabled":""}></div><button class="x" type="button" data-del="segs" data-i="${i}" aria-label="Wand ${i+1} löschen">✕</button></div>`).join("");
+  const W=walls(),wopt=sel=>W.map((w,j)=>`<option value="${j}" ${j===sel?"selected":""}>Wand ${j+1}${j>=S.segs.length?" (Schluss)":""}</option>`).join("");
+  $("opens").innerHTML=S.opens.map((o,i)=>`<div class="card"><div class="row open"><div><label for="ot${i}">Art</label><select id="ot${i}" data-o="type" data-i="${i}">${Object.keys(OPNAME).map(t=>`<option value="${t}" ${t===o.type?"selected":""}>${OPNAME[t]}</option>`).join("")}</select></div><div><label for="ow${i}">Wand</label><select id="ow${i}" data-o="wall" data-i="${i}">${wopt(o.wall)}</select></div><div><label for="oo${i}">Abstand m</label><input id="oo${i}" data-o="offset" data-i="${i}" type="number" step="0.01" inputmode="decimal" value="${esc(o.offset)}"></div><button class="x" type="button" data-del="opens" data-i="${i}" aria-label="Öffnung löschen">✕</button></div><div class="row open"><div><label for="ob${i}">Breite m</label><input id="ob${i}" data-o="width" data-i="${i}" type="number" step="0.01" inputmode="decimal" value="${esc(o.width)}"></div><div><label for="oh${i}">Höhe m</label><input id="oh${i}" data-o="height" data-i="${i}" type="number" step="0.01" inputmode="decimal" value="${esc(o.height)}"></div><div><label for="os${i}">Brüstung m</label><input id="os${i}" data-o="sill" data-i="${i}" type="number" step="0.01" inputmode="decimal" value="${esc(o.sill)}" ${o.type!=="window"?"disabled":""}></div><div></div></div></div>`).join("")||`<p class="note">Abstand = vom Anfang der Wand bis zur Kante der Öffnung.</p>`;
+  $("objs").innerHTML=S.objs.map((o,i)=>`<div class="card"><div class="row obj"><div><label for="jc${i}">Art</label><select id="jc${i}" data-j="cat" data-i="${i}">${Object.keys(CATS).map(c=>`<option value="${c}" ${c===o.cat?"selected":""}>${CATNAME[c]}</option>`).join("")}</select></div><div><label for="jx${i}">x m</label><input id="jx${i}" data-j="x" data-i="${i}" type="number" step="0.05" inputmode="decimal" value="${esc(r3(o.x))}"></div><div><label for="jy${i}">y m</label><input id="jy${i}" data-j="y" data-i="${i}" type="number" step="0.05" inputmode="decimal" value="${esc(r3(o.y))}"></div><button class="x" type="button" data-del="objs" data-i="${i}" aria-label="Möbel löschen">✕</button></div><div class="row obj"><div><label for="jw${i}">Breite</label><input id="jw${i}" data-j="w" data-i="${i}" type="number" step="0.05" inputmode="decimal" value="${esc(o.w)}"></div><div><label for="jd${i}">Tiefe</label><input id="jd${i}" data-j="d" data-i="${i}" type="number" step="0.05" inputmode="decimal" value="${esc(o.d)}"></div><div><label for="jr${i}">Drehung °</label><input id="jr${i}" data-j="yaw" data-i="${i}" type="number" step="5" inputmode="decimal" value="${esc(o.yaw)}"></div><div></div></div></div>`).join("")||`<p class="note">Noch keine Möbel. Art wählen, „Möbel setzen“ drücken und in den Grundriss tippen.</p>`;
+  $("rname").value=S.name;$("rceil").value=S.ceil;$("rthick").value=S.thick;$("closed").checked=S.closed;
+}
+
+const cv=$("plan"),ctx=cv.getContext("2d");let view=null;
+function draw(){const dpr=devicePixelRatio||1,Wd=cv.clientWidth,Ht=cv.clientHeight;cv.width=Wd*dpr;cv.height=Ht*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,Wd,Ht);
+  const bs=getComputedStyle(document.body),ink=bs.color,bg=bs.backgroundColor,mute=getComputedStyle($("hint")).color;
+  const W=walls(),P=W.map(w=>w.start).concat(W.length?[W[W.length-1].end]:[]),all=P.concat(S.objs.map(o=>[o.x,o.y]));
+  const xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);const minx=Math.min(...xs,0),maxx=Math.max(...xs,1),miny=Math.min(...ys,0),maxy=Math.max(...ys,1);
+  const pad=60,px=100,sc=Math.min((Wd-2*px)/(maxx-minx||1),(Ht-2*pad-30)/(maxy-miny||1));const ox=(Wd-(maxx-minx)*sc)/2-minx*sc,oy=(Ht+30+(maxy-miny)*sc)/2+miny*sc;
+  view={sc,ox,oy};const T=(x,y)=>[ox+x*sc,oy-y*sc];
+  // Boden
+  if(W.length>=3&&S.closed){ctx.beginPath();W.forEach((w,i)=>{const[a,b]=T(...w.start);i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath();ctx.fillStyle=bg;ctx.fill()}
+  // Wände
+  const cen=W.length?W.reduce((m,w)=>{const[a,b]=T(...w.start);return[m[0]+a/W.length,m[1]+b/W.length]},[0,0]):[0,0];const th=Math.max(3,num(S.thick)*sc);ctx.lineCap="square";
+  W.forEach((w,i)=>{const[a,b]=T(...w.start),[c,d]=T(...w.end);const auto=i>=S.segs.length;ctx.strokeStyle=ink;ctx.lineWidth=th;ctx.setLineDash(auto?[8,6]:[]);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke();ctx.setLineDash([]);
+    const L=wlen(w),ux=(c-a)/(L*sc||1),uy=(d-b)/(L*sc||1);
+    S.opens.filter(o=>o.wall===i).forEach(o=>{const s0=num(o.offset),s1=s0+num(o.width);ctx.strokeStyle=o.type==="window"?"#2a7fff":"#ffe600";ctx.lineWidth=th+2;ctx.beginPath();ctx.moveTo(a+ux*s0*sc,b+uy*s0*sc);ctx.lineTo(a+ux*s1*sc,b+uy*s1*sc);ctx.stroke()});
+    let nx=-uy,ny=ux;const ma=(a+c)/2,mb=(b+d)/2;if(nx*(ma-cen[0])+ny*(mb-cen[1])<0){nx=-nx;ny=-ny}const off=18+Math.abs(nx)*34,mx=ma+nx*off,my=mb+ny*off;ctx.fillStyle=ink;ctx.font="600 13px Hanken Grotesk, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(`${i+1} · ${L.toFixed(2)} m`,mx,my)});
+  // Möbel
+  S.objs.forEach(o=>{const[cx,cy]=T(o.x,o.y);ctx.save();ctx.translate(cx,cy);ctx.rotate(-num(o.yaw)*Math.PI/180);ctx.fillStyle="rgba(255,230,0,.55)";ctx.strokeStyle=ink;ctx.lineWidth=1.5;const w=num(o.w)*sc,d=num(o.d)*sc;ctx.fillRect(-w/2,-d/2,w,d);ctx.strokeRect(-w/2,-d/2,w,d);ctx.restore();ctx.fillStyle=ink;ctx.font="12px Hanken Grotesk, sans-serif";ctx.fillText(CATNAME[o.cat]||o.cat,cx,cy)});
+  // Startpunkt
+  const[s0,s1]=T(0,0);ctx.fillStyle="#ffe600";ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(s0,s1,6,0,7);ctx.fill();ctx.stroke();
+  // Maßstab
+  let m=1;while(m*sc<60)m*=2;while(m*sc>160&&m>0.25)m/=2;ctx.strokeStyle=mute;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(Wd-20-m*sc,30);ctx.lineTo(Wd-20,30);ctx.stroke();ctx.fillStyle=mute;ctx.textAlign="right";ctx.fillText(m+" m",Wd-20,18);
+}
+const ro=new ResizeObserver(draw);ro.observe(cv);
+
+function update(lists){const{data,warn}=scan();const room=data.rooms[0];const poly=room.walls.map(w=>w.start);
+  const p=pts(),gap=Math.hypot(...p[p.length-1]);
+  $("gapwarn").textContent=(!S.closed&&gap>0.05?`Der Raum ist nicht geschlossen: ${gap.toFixed(2)} m Lücke zum Startpunkt. `:"")+warn.join(" ");
+  const A=S.closed&&poly.length>=3?Math.abs(area(poly)):0,U=room.walls.reduce((s,w)=>s+wlen(w),0);
+  $("stats").innerHTML=`<div><b>${A.toFixed(1)}</b><span>m² Fläche</span></div><div><b>${U.toFixed(1)}</b><span>m Wände</span></div><div><b>${room.openings.length}</b><span>Öffnungen</span></div>`;
+  $("out").value=JSON.stringify(data,null,2);if(lists)renderLists();draw();store();window.claude?.hot?.snapshot?.(()=>S)}
+
+document.addEventListener("focusin",e=>{if(e.target.matches("[data-i],#rname,#rceil,#rthick"))push()});
+document.addEventListener("input",e=>{const t=e.target,i=+t.dataset.i;
+  if(t.dataset.k){S.segs[i][t.dataset.k]=t.value;update(false)}
+  else if(t.dataset.o){const o=S.opens[i];if(t.dataset.o==="type"){push();o.type=t.value;Object.assign(o,OPDEF[t.value]);update(true);return}o[t.dataset.o]=t.dataset.o==="wall"?+t.value:t.value;update(false)}
+  else if(t.dataset.j){const o=S.objs[i];if(t.dataset.j==="cat"){push();o.cat=t.value;[o.w,o.d,o.h]=CATS[t.value];update(true);return}o[t.dataset.j]=t.dataset.j==="x"||t.dataset.j==="y"?num(t.value):t.value;update(false)}
+  else if(t.id==="rname"){S.name=t.value;update(false)}else if(t.id==="rceil"){S.ceil=t.value;update(false)}else if(t.id==="rthick"){S.thick=t.value;update(false)}
+  else if(t.id==="closed"){push();S.closed=t.checked;update(true)}});
+document.addEventListener("click",e=>{const d=e.target.closest("[data-del]");if(!d)return;push();const k=d.dataset.del,i=+d.dataset.i;S[k].splice(i,1);
+  if(k==="segs"){S.opens=S.opens.filter(o=>o.wall!==i).map(o=>({...o,wall:o.wall>i?o.wall-1:o.wall}));if(S.segs[0])S.segs[0].turn=0}update(true)});
+$("addwall").onclick=()=>{push();S.segs.push({len:3,turn:90});update(true);$("wl"+(S.segs.length-1)).focus()};
+const addOp=t=>{push();S.opens.push({type:t,wall:0,offset:0.5,...OPDEF[t]});update(true)};
+$("adddoor").onclick=()=>addOp("door");$("addwin").onclick=()=>addOp("window");$("addgap").onclick=()=>addOp("opening");
+$("cat").innerHTML=Object.keys(CATS).map(c=>`<option value="${c}">${CATNAME[c]}</option>`).join("");
+$("placemode").onclick=()=>{placing=!placing;$("placemode").classList.toggle("on",placing);$("placemode").textContent=placing?"Tippe in den Grundriss":"Möbel setzen"};
+cv.addEventListener("pointerdown",e=>{if(!placing||!view)return;const r=cv.getBoundingClientRect(),x=(e.clientX-r.left-view.ox)/view.sc,y=(view.oy-(e.clientY-r.top))/view.sc;const c=$("cat").value;push();S.objs.push({cat:c,x:r3(x),y:r3(y),w:CATS[c][0],d:CATS[c][1],h:CATS[c][2],yaw:0});update(true)});
+$("undo").onclick=()=>{const h=hist.pop();if(h){S=JSON.parse(h);update(true)}};
+$("reset").onclick=()=>{push();S=fresh();S.opens=[];S.segs=[{len:4,turn:0}];update(true)};
+const fname=()=>(S.name||"raum").toLowerCase().replace(/[^a-z0-9äöü]+/g,"_")+".roomscan.json";
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("out").value);$("exportmsg").textContent="JSON kopiert. In eine Datei mit Endung .json einfügen."}catch(e){$("out").select();$("exportmsg").textContent="Kopieren nicht erlaubt: Text ist markiert, bitte selbst kopieren."}};
+let dl=null;
+$("save").onclick=async()=>{const data=$("out").value;
+  if(dl){try{await dl.save({filename:fname(),data});$("exportmsg").textContent="Gespeichert als "+fname();}catch(e){$("exportmsg").textContent="Speichern abgelehnt oder nicht möglich. Nutze „JSON kopieren“."}return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));a.download=fname();a.click();$("exportmsg").textContent="Download gestartet: "+fname()+". Falls nichts passiert, „JSON kopieren“ nutzen."};
+window.claude?.use?.("downloads").then(d=>{dl=d}).catch(()=>{});
+function start(d){let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=(d&&d.segs)?d:(saved&&saved.segs?saved:fresh());update(true)}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>Raum fotografieren</title>
+<meta name="claude:search" content="Kamera-App im Browser, die beim Fotografieren eines Raums führt: Sie sagt, wohin man das Handy neigen und drehen und wann man einen Schritt weitergehen soll, und löst automatisch aus, wenn das Bild ruhig und scharf ist. Die Fotos werden als ZIP für die Photogrammetrie in RealityScan gespeichert oder an eine Cloud-App geteilt.">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--acc:#ffe600;--ink:#fff;--bg:#111;--mute:#b5b5b0}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#hud svg{position:absolute;inset:0;width:100%;height:100%}
+#say{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));background:rgba(17,17,17,.78);padding:12px 14px;font-size:20px;line-height:1.25;font-weight:500}
+#say small{display:block;font-size:14px;color:var(--mute);font-weight:400;margin-top:4px}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(17,17,17,.82);display:flex;gap:10px;align-items:center;flex-wrap:wrap;pointer-events:auto}
+#bar .stat{flex:1 1 auto;font-size:14px;color:var(--mute)}#bar .stat b{color:var(--ink);font-size:22px;font-weight:500;margin-right:4px}
+button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:0}
+button{background:var(--acc);color:#111;border:0;padding:8px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#ring{position:absolute;right:12px;top:calc(110px + env(safe-area-inset-top));width:120px;height:120px}
+#setup,#done{position:fixed;inset:0;overflow:auto;background:var(--bg);padding:calc(24px + env(safe-area-inset-top)) 20px 32px;z-index:5}
+#setup h1,#done h1{font-size:36px;line-height:1.05;margin:0 0 12px;font-weight:500}
+#setup p,#done p{color:var(--mute);max-width:60ch}
+label{display:block;font-size:14px;color:var(--mute);margin-top:14px}
+input{width:100%;max-width:420px;background:#1d1d1c;color:var(--ink);border:1px solid #555;padding:8px}
+ol{padding-left:1.2em;max-width:60ch}li{margin:6px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .15s}
+#err{color:#ff8a8a}
+.hide{display:none!important}
+@media(prefers-reduced-motion:reduce){#flash{transition:none}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="hud" class="hide">
+  <svg id="aim" aria-hidden="true"></svg>
+  <div id="say">Bereit<small></small></div>
+  <svg id="ring" viewBox="-60 -60 120 120" aria-label="Abdeckung rundum"></svg>
+  <div id="bar">
+    <div class="stat"><b id="nphotos">0</b>Fotos · Station <span id="nstation">1</span></div>
+    <button id="manual" type="button" class="ghost">Auslösen</button>
+    <button id="next" type="button" class="ghost">Weiter</button>
+    <button id="finish" type="button">Fertig</button>
+  </div>
+</div>
+<div id="flash"></div>
+
+<section id="setup">
+  <h1>Raum fotografieren</h1>
+  <p>Die App sagt dir, wie du das Handy halten und wohin du gehen sollst, und löst selbst aus, wenn das Bild ruhig und scharf ist. Am Ende bekommst du ein ZIP für RealityScan, das du in deinen Cloud-Ordner teilst.</p>
+  <label for="room">Raumname</label><input id="room" value="Raum">
+  <label for="step">Schrittweite entlang der Wand (m)</label><input id="step" type="number" step="0.1" inputmode="decimal" value="0.6">
+  <ol>
+    <li>Licht an, Fenster nicht direkt ins Bild. Nichts bewegen, solange du fotografierst.</li>
+    <li>Stell dich mit etwa 1,5 bis 2 m Abstand vor eine Wand, Blick zur Wand. Dort ist Station 1.</li>
+    <li>Pro Station machst du 9 Fotos: oben, Mitte, unten, jeweils links, gerade, rechts. Folge dem gelben Punkt.</li>
+    <li>Dann einen Schritt seitlich nach rechts. So gehst du einmal ganz um den Raum herum.</li>
+    <li>Zum Schluss Decke und Boden aus der Raummitte.</li>
+  </ol>
+  <p id="err"></p>
+  <div class="row"><button id="start" type="button">Kamera starten</button><button id="resume" type="button" class="ghost hide">Letzte Aufnahme fortsetzen</button></div>
+</section>
+
+<section id="done" class="hide">
+  <h1>Aufnahme fertig</h1>
+  <p id="summary"></p>
+  <div class="row"><button id="share" type="button">An Cloud-App teilen</button><button id="download" type="button" class="ghost">ZIP speichern</button><button id="more" type="button" class="ghost">Weiter fotografieren</button></div>
+  <p id="zipmsg"></p>
+  <p>Teile das ZIP in den OneDrive-Ordner <b>RaumScan/Eingang</b>. Der PC baut daraus das Modell und gibt es an Unreal.</p>
+  <div class="row"><button id="wipe" type="button" class="ghost">Aufnahme verwerfen</button></div>
+</section>
+
+<script src="jszip.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+// Ziele pro Station: Neigung (Grad, + nach oben) x Drehung relativ zur Stationsrichtung.
+const TILTS=[{p:25,n:"oben"},{p:0,n:"Mitte"},{p:-25,n:"unten"}];
+const YAWS=[{y:-25,n:"links"},{y:0,n:"gerade"},{y:25,n:"rechts"}];
+const FINAL=[{p:70,y:0,n:"Decke"},{p:70,y:120,n:"Decke"},{p:70,y:240,n:"Decke"},{p:-65,y:0,n:"Boden"},{p:-65,y:120,n:"Boden"},{p:-65,y:240,n:"Boden"}];
+const TOL=7, STEADY_MS=350, GYRO_MAX=12; // Grad, ms, Grad/s
+const DB="roomscan-capture", ST="photos";
+let video=$("cam"), track=null, imgCap=null;
+let ori={yaw:0,pitch:0,roll:0,ok:false}, gyro=99, steadySince=0;
+let S={room:"Raum",step:0.6,station:1,heading:null,done:[],phase:"station",turned:0,lastHeading:null,photos:0,sharpRef:0};
+let busy=false, db=null;
+
+// ---------- Speicher (IndexedDB) ----------
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(ST,{keyPath:"name"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+const tx=(m)=>db.transaction(ST,m).objectStore(ST);
+const put=o=>new Promise((res,rej)=>{const r=tx("readwrite").put(o);r.onsuccess=res;r.onerror=()=>rej(r.error)});
+const all=()=>new Promise((res,rej)=>{const r=tx("readonly").getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const clear=()=>new Promise(res=>{const r=tx("readwrite").clear();r.onsuccess=res});
+const saveState=()=>{try{localStorage.setItem(DB,JSON.stringify(S))}catch(e){}};
+
+// ---------- Sensoren ----------
+function onOri(e){
+  if(e.alpha==null||e.beta==null)return;
+  // Blickrichtung der Rückkamera (-z des Geräts) aus der Drehmatrix Z-X'-Y'' (W3C), Welt: x Ost, y Nord, z oben.
+  // alpha kann relativ zu einem beliebigen Start sein; für die Führung reichen relative Winkel.
+  const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,g=(e.gamma||0)*r;
+  const dx=-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g));
+  const dy=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g));
+  const dz=-Math.cos(b)*Math.cos(g);
+  const yaw=(Math.atan2(dx,dy)/r+360)%360, pitch=Math.asin(Math.max(-1,Math.min(1,dz)))/r;
+  ori={yaw,pitch,roll:Math.abs(pitch)<50?(e.gamma||0):0,ok:true};
+}
+function onMot(e){const r=e.rotationRate;if(!r)return;const g=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);gyro=g;
+  const now=performance.now();if(g>GYRO_MAX)steadySince=now;else if(!steadySince)steadySince=now}
+async function askSensors(){
+  for(const E of [window.DeviceOrientationEvent,window.DeviceMotionEvent])if(E&&typeof E.requestPermission==="function"){const r=await E.requestPermission();if(r!=="granted")throw new Error("Bewegungssensoren nicht erlaubt.")}
+  addEventListener("deviceorientation",onOri,true);addEventListener("devicemotion",onMot,true);
+}
+
+// ---------- Kamera ----------
+async function startCam(){
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:4032},height:{ideal:3024}}});
+  video.srcObject=s;track=s.getVideoTracks()[0];
+  try{const c=track.getCapabilities?.()||{};const adv={};if(c.focusMode?.includes("continuous"))adv.focusMode="continuous";if(Object.keys(adv).length)await track.applyConstraints({advanced:[adv]})}catch(e){}
+  if("ImageCapture" in window){try{imgCap=new ImageCapture(track)}catch(e){imgCap=null}}
+  await video.play();
+}
+// Schärfe: Varianz des Laplace auf verkleinertem Graubild.
+const probe=document.createElement("canvas");probe.width=160;probe.height=120;const pctx=probe.getContext("2d",{willReadFrequently:true});
+function sharpness(){if(!video.videoWidth)return 0;pctx.drawImage(video,0,0,160,120);const d=pctx.getImageData(0,0,160,120).data,g=new Float32Array(160*120);
+  for(let i=0;i<g.length;i++)g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;let s=0,s2=0,n=0;
+  for(let y=1;y<119;y++)for(let x=1;x<159;x++){const i=y*160+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-160]-g[i+160];s+=l;s2+=l*l;n++}
+  return s2/n-(s/n)**2}
+async function grab(){
+  if(imgCap){try{return await imgCap.takePhoto()}catch(e){}}
+  const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;c.getContext("2d").drawImage(video,0,0);
+  return await new Promise(r=>c.toBlob(r,"image/jpeg",0.95));
+}
+
+// ---------- Führung ----------
+const wrap=a=>((a%360)+540)%360-180;
+function targets(){
+  if(S.phase==="final")return FINAL.map((t,i)=>({key:"F"+i,p:t.p,y:t.y,n:t.n}));
+  return TILTS.flatMap(t=>YAWS.map(w=>({key:`S${S.station}_${t.n}_${w.n}`,p:t.p,y:w.y,n:`${t.n} ${w.n}`})));
+}
+function nextTarget(){return targets().find(t=>!S.done.includes(t.key))}
+function guide(){
+  const say=$("say");
+  if(!ori.ok){say.innerHTML="Warte auf Lagesensor<small>Handy hochkant halten. Ohne Sensor: „Auslösen“ von Hand.</small>";return null}
+  if(S.heading==null){say.innerHTML=`Station ${S.station}: Blick gerade zur Wand<small>Tippe auf „Weiter“, wenn du richtig stehst.</small>`;return null}
+  const t=nextTarget();
+  if(!t){
+    if(S.phase==="final"){say.innerHTML="Alles aufgenommen<small>Tippe auf „Fertig“.</small>";return null}
+    say.innerHTML=`Einen Schritt nach rechts (${S.step.toFixed(1)} m)<small>Weiter zur Wand blicken. Dann „Weiter“. Rundum: ${Math.round(S.turned)}° von 360°${S.turned>=380?" – Runde komplett, „Weiter“ startet Decke und Boden.":""}</small>`;return null}
+  const dy=wrap(S.heading+t.y-ori.yaw),dp=t.p-ori.pitch;
+  let hint=[];if(Math.abs(dp)>TOL)hint.push(dp>0?"nach oben neigen":"nach unten neigen");if(Math.abs(dy)>TOL)hint.push(dy>0?"nach rechts drehen":"nach links drehen");
+  if(Math.abs(ori.roll)>12)hint.push("Handy gerade halten");
+  say.innerHTML=`${t.n}: ${hint.length?hint.join(", "):"ruhig halten …"}<small>${S.phase==="final"?"Raummitte":"Station "+S.station} · ${targets().length-targets().filter(x=>!S.done.includes(x.key)).length} von ${targets().length}</small>`;
+  return {t,dy,dp,on:Math.abs(dy)<=TOL&&Math.abs(dp)<=TOL&&Math.abs(ori.roll)<=12};
+}
+function drawAim(g){
+  const svg=$("aim"),W=innerWidth,H=innerHeight,cx=W/2,cy=H/2,k=Math.min(W,H)/70;
+  let s=`<circle cx="${cx}" cy="${cy}" r="${TOL*k}" fill="none" stroke="#fff" stroke-width="2"/>`;
+  if(g){const x=cx+g.dy*k,y=cy-g.dp*k;s+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#ffe600" stroke-width="2" stroke-dasharray="6 6"/><circle cx="${x}" cy="${y}" r="16" fill="${g.on?"#ffe600":"none"}" stroke="#ffe600" stroke-width="4"/>`}
+  svg.innerHTML=s;
+}
+function drawRing(){
+  // 36 Felder x 3 Neigungen: wie viele Fotos je Richtung.
+  const bins={};for(const m of meta){const b=Math.floor(((m.yaw%360)+360)%360/10),r=m.pitch>12?2:m.pitch<-12?0:1;bins[b+"_"+r]=(bins[b+"_"+r]||0)+1}
+  let s="";for(let r=0;r<3;r++)for(let b=0;b<36;b++){const n=bins[b+"_"+r]||0,a0=(b*10-90)*Math.PI/180,a1=((b+1)*10-90)*Math.PI/180,R0=22+r*12,R1=R0+10;
+    const p=(R,a)=>`${(R*Math.cos(a)).toFixed(1)} ${(R*Math.sin(a)).toFixed(1)}`;
+    s+=`<path d="M${p(R0,a0)} L${p(R1,a0)} A${R1} ${R1} 0 0 1 ${p(R1,a1)} L${p(R0,a1)} A${R0} ${R0} 0 0 0 ${p(R0,a0)}Z" fill="${n?(n>2?"#ffe600":"#8a7f1a"):"rgba(255,255,255,.15)"}"/>`}
+  const a=(ori.yaw-90)*Math.PI/180;s+=`<line x1="0" y1="0" x2="${(20*Math.cos(a)).toFixed(1)}" y2="${(20*Math.sin(a)).toFixed(1)}" stroke="#fff" stroke-width="3"/>`;
+  $("ring").innerHTML=s;
+}
+let meta=[];
+async function shoot(key,label){
+  if(busy)return;busy=true;
+  try{
+    const sh=sharpness();
+    if(S.sharpRef&&sh<S.sharpRef*0.45){$("say").innerHTML="Unscharf – ruhiger halten<small>Mehr Licht hilft auch.</small>";return}
+    S.sharpRef=S.sharpRef?S.sharpRef*0.8+sh*0.2:sh;
+    const blob=await grab();if(!blob)throw new Error("Kein Bild von der Kamera.");
+    S.photos++;const name=`IMG_${String(S.photos).padStart(4,"0")}.jpg`;
+    const m={name,key,label,station:S.phase==="final"?0:S.station,yaw:+ori.yaw.toFixed(1),pitch:+ori.pitch.toFixed(1),roll:+ori.roll.toFixed(1),sharpness:Math.round(sh),time:new Date().toISOString(),width:video.videoWidth,height:video.videoHeight};
+    await put({name,blob,meta:m});meta.push(m);
+    if(key&&!S.done.includes(key))S.done.push(key);
+    $("flash").style.opacity=.6;setTimeout(()=>$("flash").style.opacity=0,120);navigator.vibrate?.(30);
+    $("nphotos").textContent=S.photos;saveState();
+  }catch(e){$("say").innerHTML="Foto fehlgeschlagen<small>"+String(e.message||e).replace(/</g,"&lt;")+"</small>"}
+  finally{setTimeout(()=>busy=false,400)}
+}
+function loop(){
+  const g=guide();drawAim(g);drawRing();
+  const now=performance.now();
+  if(g&&g.on&&gyro<GYRO_MAX&&steadySince&&now-steadySince>STEADY_MS)shoot(g.t.key,g.t.n);
+  requestAnimationFrame(loop);
+}
+$("next").onclick=()=>{
+  if(S.heading==null){S.heading=ori.yaw;S.lastHeading=ori.yaw;saveState();return}
+  if(nextTarget()){$("say").innerHTML="Erst alle Fotos dieser Station<small>Oder „Auslösen“ von Hand.</small>";return}
+  if(S.phase==="final")return;
+  if(S.turned>=380){S.phase="final";S.heading=ori.yaw;saveState();return}
+  // Drehung seit der letzten Station mitzählen (Raum gegen den Uhrzeigersinn umrunden = Blickrichtung dreht nach links/rechts je nach Seite).
+  S.turned+=Math.abs(wrap(ori.yaw-S.lastHeading));S.lastHeading=ori.yaw;
+  S.station++;S.heading=ori.yaw;$("nstation").textContent=S.station;saveState();
+};
+$("manual").onclick=()=>shoot(null,"manuell");
+$("finish").onclick=async()=>{const n=(await all()).length;$("summary").textContent=`${n} Fotos aus ${S.station} Stationen. RealityScan braucht für einen Raum meist 150 bis 500 Fotos.`;$("done").classList.remove("hide")};
+$("more").onclick=()=>$("done").classList.add("hide");
+$("wipe").onclick=async()=>{if($("wipe").dataset.sure!=="1"){$("wipe").dataset.sure="1";$("wipe").textContent="Wirklich alle Fotos löschen?";return}
+  await clear();meta=[];S={...S,station:1,heading:null,done:[],phase:"station",turned:0,photos:0,sharpRef:0};saveState();location.reload()};
+
+async function buildZip(){
+  const items=await all();items.sort((a,b)=>a.name.localeCompare(b.name));
+  const zip=new JSZip(),dir=zip.folder("images");items.forEach(it=>dir.file(it.name,it.blob));
+  zip.file("capture.json",JSON.stringify({format:"roomscan-capture",version:1,device:"web",lidar:false,room:S.room,step_m:S.step,stations:S.station,created:new Date().toISOString(),userAgent:navigator.userAgent,photos:items.map(i=>i.meta)},null,2));
+  $("zipmsg").textContent="Packe ZIP …";
+  const blob=await zip.generateAsync({type:"blob",compression:"STORE"},m=>{$("zipmsg").textContent=`Packe ZIP … ${Math.round(m.percent)} %`});
+  const stamp=new Date();const p=n=>String(n).padStart(2,"0");
+  const name=`capture_${S.room.replace(/[^\wäöüÄÖÜ-]+/g,"_")}_${stamp.getFullYear()}${p(stamp.getMonth()+1)}${p(stamp.getDate())}_${p(stamp.getHours())}${p(stamp.getMinutes())}.zip`;
+  $("zipmsg").textContent=`${name} · ${(blob.size/1048576).toFixed(0)} MB`;
+  return new File([blob],name,{type:"application/zip"});
+}
+$("share").onclick=async()=>{try{const f=await buildZip();if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f],title:f.name});else{$("zipmsg").textContent+=" · Teilen geht in diesem Browser nicht, nimm „ZIP speichern“."}}catch(e){if(e.name!=="AbortError")$("zipmsg").textContent="Teilen fehlgeschlagen: "+e.message}};
+$("download").onclick=async()=>{const f=await buildZip();const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
+
+async function begin(resume){
+  $("err").textContent="";
+  try{
+    if(!window.isSecureContext)throw new Error("Die Seite muss über https geöffnet werden, sonst gibt der Browser die Kamera nicht frei.");
+    db=db||await openDB();
+    if(!resume){await clear();S={room:$("room").value||"Raum",step:parseFloat($("step").value)||0.6,station:1,heading:null,done:[],phase:"station",turned:0,lastHeading:null,photos:0,sharpRef:0}}
+    meta=(await all()).map(i=>i.meta);
+    await askSensors();await startCam();
+    $("setup").classList.add("hide");$("hud").classList.remove("hide");$("nphotos").textContent=S.photos;$("nstation").textContent=S.station;saveState();
+    requestAnimationFrame(loop);
+  }catch(e){$("err").textContent=e.message||String(e)}
+}
+$("start").onclick=()=>begin(false);
+$("resume").onclick=()=>begin(true);
+try{const s=JSON.parse(localStorage.getItem(DB));if(s&&s.photos>0){S=s;$("resume").classList.remove("hide");$("resume").textContent=`Fortsetzen (${s.photos} Fotos, ${s.room})`}}catch(e){}
+}
+</script>
+</body>
+</html>
